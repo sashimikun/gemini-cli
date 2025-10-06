@@ -192,9 +192,21 @@ export class ToolRegistry {
   registerTool(tool: AnyDeclarativeTool): void {
     if (this.tools.has(tool.name)) {
       if (tool instanceof DiscoveredMCPTool) {
-        tool = tool.asFullyQualifiedTool();
+        // If a tool with the same name exists, and it's an MCP tool,
+        // attempt to register it with a fully qualified name.
+        const fqTool = tool.asFullyQualifiedTool();
+        if (this.tools.has(fqTool.name)) {
+          // If the fully qualified name also exists, warn and do not register.
+          console.warn(
+            `Tool with name "${tool.name}" and fully qualified name ` +
+              `"${fqTool.name}" are already registered. Skipping.`,
+          );
+          return; // Skip registration
+        }
+        // Use the fully qualified tool for registration.
+        tool = fqTool;
       } else {
-        // Decide on behavior: throw error, log warning, or allow overwrite
+        // For non-MCP tools, warn about overwriting.
         console.warn(
           `Tool with name "${tool.name}" is already registered. Overwriting.`,
         );

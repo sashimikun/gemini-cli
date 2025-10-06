@@ -153,6 +153,83 @@ describe('ToolRegistry', () => {
       toolRegistry.registerTool(tool);
       expect(toolRegistry.getTool('mock-tool')).toBe(tool);
     });
+
+    it('should warn and overwrite a non-MCP tool with the same name', () => {
+      const warnSpy = vi.spyOn(console, 'warn');
+      const tool1 = new MockTool({ name: 'duplicate-tool' });
+      const tool2 = new MockTool({ name: 'duplicate-tool' });
+
+      toolRegistry.registerTool(tool1);
+      toolRegistry.registerTool(tool2);
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Tool with name "duplicate-tool" is already registered. Overwriting.',
+      );
+      expect(toolRegistry.getTool('duplicate-tool')).toBe(tool2);
+      expect(toolRegistry.getTool('duplicate-tool')).not.toBe(tool1);
+    });
+
+    it('should register an MCP tool with a fully qualified name if a non-FQDN name collides', () => {
+      const warnSpy = vi.spyOn(console, 'warn');
+      const mockCallable = {} as CallableTool;
+
+      const regularTool = new MockTool({ name: 'colliding-tool' });
+      const mcpTool = new DiscoveredMCPTool(
+        mockCallable,
+        'my-server',
+        'colliding-tool',
+        'description',
+        {},
+      );
+
+      toolRegistry.registerTool(regularTool);
+      toolRegistry.registerTool(mcpTool);
+
+      // No warning should be issued because it should be renamed, not overwritten
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // The original tool should still be there
+      expect(toolRegistry.getTool('colliding-tool')).toBe(regularTool);
+
+      // The new MCP tool should be registered with its FQDN
+      const fqdn = mcpTool.asFullyQualifiedTool().name;
+      expect(toolRegistry.getTool(fqdn)).toBeInstanceOf(DiscoveredMCPTool);
+      expect(toolRegistry.getTool(fqdn)?.name).toBe(fqdn);
+    });
+
+    it('should warn and skip registration if an MCP tool and its FQDN collide', () => {
+      const warnSpy = vi.spyOn(console, 'warn');
+      const mockCallable = {} as CallableTool;
+
+      // This tool has the same name as the FQDN of the second tool
+      const fqdnTool = new MockTool({
+        name: 'my-server__colliding-tool',
+      });
+      const mcpTool = new DiscoveredMCPTool(
+        mockCallable,
+        'my-server',
+        'colliding-tool',
+        'description',
+        {},
+      );
+      // The FQDN of mcpTool is 'my-server__colliding-tool'
+      const mcpToolFqdn = mcpTool.asFullyQualifiedTool().name;
+      expect(mcpToolFqdn).toBe(fqdnTool.name);
+
+      toolRegistry.registerTool(fqdnTool);
+      // Now, register a regular tool that will cause the first collision
+      toolRegistry.registerTool(new MockTool({ name: 'colliding-tool' }));
+      // Finally, attempt to register the MCP tool, which will cause a second collision
+      toolRegistry.registerTool(mcpTool);
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        `Tool with name "colliding-tool" and fully qualified name "my-server__colliding-tool" are already registered. Skipping.`,
+      );
+
+      // Ensure the original FQDN tool was not overwritten
+      expect(toolRegistry.getTool(mcpToolFqdn)).toBe(fqdnTool);
+      expect(toolRegistry.getTool(mcpToolFqdn)).not.toBe(mcpTool);
+    });
   });
 
   describe('getAllTools', () => {
